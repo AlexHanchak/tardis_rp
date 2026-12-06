@@ -1,31 +1,44 @@
 package com.tardis_han.RP_public.bot.service;
 
+import com.tardis_han.RP_public.admin.AdminService;
+import com.tardis_han.RP_public.admin.SystemMonitorService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.bots.AbsSender;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+
+import java.util.List;
 
 @Service
 public class BotService {
 
     private static final Logger logger = LoggerFactory.getLogger(BotService.class);
+    private static final String CALLBACK_ADMIN_SYS = "ADMIN_SYS";
 
     private final AbsSender sender;
     private final Long adminChatId;
+    private final AdminService adminService;
+    private final SystemMonitorService systemMonitorService;
 
-    // Optionaler Admin-Chat-ID erlaubt den Betrieb auch ohne gesetzte Variable
     public BotService(
             @Lazy AbsSender sender,
-            @Value("${telegram.admin.chat-id:}") String adminChatIdRaw
+            @Value("${telegram.admin.chat-id:}") String adminChatIdRaw,
+            AdminService adminService,
+            SystemMonitorService systemMonitorService
     ) {
         this.sender = sender;
         this.adminChatId = parseAdminChatId(adminChatIdRaw);
+        this.adminService = adminService;
+        this.systemMonitorService = systemMonitorService;
     }
 
     public void forwardUserMessageToAdmin(Message message) {
@@ -36,8 +49,17 @@ public class BotService {
 
         long userChatId = message.getChatId();
         String text = message.getText().trim();
-        User from = message.getFrom();
 
+        if ("/admin".equals(text) || "Админка".equals(text)) {
+            if (!adminService.isAdmin(userChatId)) {
+                sendToUser(userChatId, "Доступ запрещён.");
+                return;
+            }
+            sendAdminPanel(userChatId);
+            return;
+        }
+
+        User from = message.getFrom();
         String senderInfo = formatSenderInfo(from, userChatId);
         logger.info("Nachricht von Benutzer erhalten ({}): {}", senderInfo, text);
 
@@ -47,7 +69,6 @@ public class BotService {
             return;
         }
 
-        // Leitet die Anfrage inklusive Absenderdaten an den Admin-Chat weiter
         String adminNotification = """
                 📩 Neue Nachricht über den Bot
                 Von: %s
@@ -58,6 +79,52 @@ public class BotService {
 
         sendText(adminChatId, adminNotification);
         sendToUser(userChatId, "Your message has been sent. I will reply directly when possible. Use /start for the menu.");
+    }
+
+    public boolean handleCallbackQuery(CallbackQuery callbackQuery) {
+        if (callbackQuery == null || callbackQuery.getData() == null || callbackQuery.getMessage() == null) {
+            return false;
+        }
+        if (!CALLBACK_ADMIN_SYS.equals(callbackQuery.getData())) {
+            return false;
+        }
+
+        long chatId = callbackQuery.getMessage().getChatId();
+        if (!adminService.isAdmin(chatId)) {
+            sendToUser(chatId, "Доступ запрещён.");
+            return true;
+        }
+
+        sendText(chatId, systemMonitorService.getSystemReport());
+        return true;
+    }
+
+    private void sendAdminPanel(long chatId) {
+        if (sender == null) {
+            logger.error("AbsSender ist null, Admin-Panel an chatId={} konnte nicht gesendet werden", chatId);
+            return;
+        }
+
+        InlineKeyboardButton sysButton = InlineKeyboardButton.builder()
+                .text("🌡 Температура и статус")
+                .callbackData(CALLBACK_ADMIN_SYS)
+                .build();
+
+        InlineKeyboardMarkup markup = InlineKeyboardMarkup.builder()
+                .keyboard(List.of(List.of(sysButton)))
+                .build();
+
+        SendMessage out = SendMessage.builder()
+                .chatId(String.valueOf(chatId))
+                .text("Админ-панель tardis:")
+                .replyMarkup(markup)
+                .build();
+
+        try {
+            sender.execute(out);
+        } catch (TelegramApiException e) {
+            logger.error("Fehler beim Senden des Admin-Panels an chatId={}: {}", chatId, e.getMessage(), e);
+        }
     }
 
     public void sendToUser(long chatId, String text) {
