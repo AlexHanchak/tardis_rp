@@ -1,5 +1,6 @@
 package com.tardis_han.RP_public.bot;
 
+import com.tardis_han.RP_public.bot.service.BotService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,17 +19,20 @@ public class MyTelegramBot extends TelegramLongPollingBot {
     private final String botUsername;
     private final MessageHandler messageHandler;
     private final CallbackHandler callbackHandler;
+    private final BotService botService;
 
     public MyTelegramBot(
             @Value("${telegram.bot.token}") String botToken,
             @Value("${telegram.bot.username}") String botUsername,
             @Lazy MessageHandler messageHandler,
-            @Lazy CallbackHandler callbackHandler
+            @Lazy CallbackHandler callbackHandler,
+            @Lazy BotService botService
     ) {
         super(botToken);
         this.botUsername = botUsername;
         this.messageHandler = messageHandler;
         this.callbackHandler = callbackHandler;
+        this.botService = botService;
     }
 
     @Override
@@ -48,6 +52,9 @@ public class MyTelegramBot extends TelegramLongPollingBot {
             messageHandler.processMessage(update);
         } else if (update.hasCallbackQuery()) {
             logger.debug("Callback-Abfrage erhalten: {}", update.getCallbackQuery().getData());
+            if (botService.handleCallbackQuery(update.getCallbackQuery())) {
+                return;
+            }
             callbackHandler.processCallback(update);
         }
     }
