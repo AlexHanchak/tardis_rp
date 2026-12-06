@@ -1,49 +1,34 @@
 package com.tardis_han.RP_public.bot;
 
-import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
-import org.telegram.telegrambots.meta.TelegramBotsApi;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
-import org.telegram.telegrambots.updatesreceivers.DefaultBotSession;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 @Component
 public class MyTelegramBot extends TelegramLongPollingBot {
+
     private static final Logger logger = LoggerFactory.getLogger(MyTelegramBot.class);
+
     private final String botUsername;
-    private final String botToken;
     private final MessageHandler messageHandler;
     private final CallbackHandler callbackHandler;
 
-    public MyTelegramBot(@Value("${telegram.bot.token}") String botToken, 
-                     @Value("${telegram.bot.username}") String botUsername,
-                     MessageHandler messageHandler, CallbackHandler callbackHandler) {
+    public MyTelegramBot(
+            @Value("${telegram.bot.token}") String botToken,
+            @Value("${telegram.bot.username}") String botUsername,
+            @Lazy MessageHandler messageHandler,
+            @Lazy CallbackHandler callbackHandler
+    ) {
         super(botToken);
-        this.botToken = botToken;
         this.botUsername = botUsername;
         this.messageHandler = messageHandler;
         this.callbackHandler = callbackHandler;
-    }
-
-    @PostConstruct
-    public void init() {
-        callbackHandler.setMyTelegramBot(this);
-    }    
-
-    @PostConstruct
-    public void registerBot() {
-        try {
-            TelegramBotsApi botsApi = new TelegramBotsApi(DefaultBotSession.class);
-            botsApi.registerBot(this);
-            logger.info("✅ Bot successfully registered!");
-        } catch (TelegramApiException e) {
-            logger.error("Error during bot registration: {}", e.getMessage(), e);
-        }
     }
 
     @Override
@@ -53,19 +38,29 @@ public class MyTelegramBot extends TelegramLongPollingBot {
 
     @Override
     public void onUpdateReceived(Update update) {
+        if (update == null) {
+            logger.warn("Leeres Update-Objekt erhalten");
+            return;
+        }
+
+        // Textnachrichten an MessageHandler und Callback-Klicks an CallbackHandler weiterleiten
         if (update.hasMessage() && update.getMessage().hasText()) {
             messageHandler.processMessage(update);
         } else if (update.hasCallbackQuery()) {
-            logger.info("🔥 Callback request received!");
+            logger.debug("Callback-Abfrage erhalten: {}", update.getCallbackQuery().getData());
             callbackHandler.processCallback(update);
         }
     }
 
     public void sendMessage(SendMessage message) {
+        if (message == null) {
+            logger.warn("Versuch, eine null-Nachricht zu senden");
+            return;
+        }
         try {
             execute(message);
         } catch (TelegramApiException e) {
-            logger.error("Message sending error: {}", e.getMessage());
+            logger.error("Fehler beim Senden der Nachricht an chatId={}: {}", message.getChatId(), e.getMessage(), e);
         }
     }
 }

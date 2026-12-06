@@ -1,12 +1,14 @@
 HELP.md
 target/
+logs/
 !.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
-!**/src/main/resources/
-src/main/resources/
+
+# Lokale Konfigurationsdateien mit Secrets ignorieren
 src/main/resources/application*.properties
-src/main/resources/application*.ym
+src/main/resources/application*.yml
+src/main/resources/application*.yaml
 
 ### STS ###
 .apt_generated
@@ -22,6 +24,8 @@ src/main/resources/application*.ym
 *.iws
 *.iml
 *.ipr
+
+tastks.txt
 
 ### NetBeans ###
 /nbproject/private/
